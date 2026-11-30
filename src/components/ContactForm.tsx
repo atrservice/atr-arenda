@@ -2,8 +2,7 @@
 
 // ========================================
 // Файл: src/components/ContactForm.tsx
-// Описание: Форма заявки с валидацией, Яндекс.Метрикой и отправкой в Telegram
-// Проект: АТР-СЕРВИС
+// Описание: Форма заявки с валидацией, Метрикой и отправкой на /api/lead
 // ========================================
 
 import { useState, FormEvent } from 'react';
@@ -17,7 +16,7 @@ interface FormData {
   equipment: string;
   message: string;
   consent: boolean;
-  honeypot: string; // 🔹 Добавлено для защиты от ботов
+  honeypot: string;
 }
 
 interface FormErrors {
@@ -33,13 +32,13 @@ export default function ContactForm() {
     equipment: 'avtovyshka',
     message: '',
     consent: false,
-    honeypot: '', // 🔹 Инициализация
+    honeypot: '',
   });
-  
+
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null); // 🔹 Состояние ошибки
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const formatPhone = (value: string): string => {
     const digits = value.replace(/\D/g, '').slice(0, 11);
@@ -58,63 +57,49 @@ export default function ContactForm() {
       newErrors.phone = 'Введите телефон в формате +7 (___) ___-__-__';
     }
     if (!formData.consent) newErrors.consent = 'Необходимо согласие на обработку данных';
-    
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
-8  };
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setSubmitError(null); // Сброс предыдущих ошибок
-    
+    setSubmitError(null);
     if (!validate()) return;
-    
+
     setIsSubmitting(true);
-    
     try {
-      // 🔹 РЕАЛЬНЫЙ ВЫЗОВ API
       const response = await fetch('/api/lead', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: formData.name,
           phone: formData.phone,
-          service: formData.equipment, // Маппим equipment на service для API
+          service: formData.equipment,
           message: formData.message,
-          honeypot: formData.honeypot, // 🔹 Отправляем honeypot
+          honeypot: formData.honeypot,
         }),
       });
 
       const result = await response.json();
+      console.log('Lead API response:', result);
 
       if (result.ok) {
         setIsSuccess(true);
-        
         trackMetricaGoal('form_submit', {
           equipment_selected: formData.equipment,
           phone_digits: formData.phone.replace(/\D/g, '').slice(2),
           timestamp: new Date().toISOString(),
         });
-        
-        // Сброс формы через 5 секунд (увеличил время, чтобы пользователь успел прочитать)
         setTimeout(() => {
-          setFormData({
-            name: '',
-            phone: '',
-            equipment: 'avtovyshka',
-            message: '',
-            consent: false,
-            honeypot: '',
-          });
+          setFormData({ name: '', phone: '', equipment: 'avtovyshka', message: '', consent: false, honeypot: '' });
           setIsSuccess(false);
         }, 5000);
       } else {
         setSubmitError('Ошибка отправки. Пожалуйста, позвоните нам напрямую.');
-        console.error('API Lead Error:', result.error);
       }
     } catch (error) {
-      setSubmitError('Ошибка сети. Пожалуйста, позвоните нам напрямую.');
       console.error('Fetch Lead Error:', error);
+      setSubmitError('Ошибка сети. Пожалуйста, позвоните нам напрямую.');
     } finally {
       setIsSubmitting(false);
     }
@@ -123,7 +108,7 @@ export default function ContactForm() {
   const handleChange = (field: keyof FormData, value: string | boolean) => {
     setFormData(prev => ({
       ...prev,
-      [field]: field === 'phone' ? formatPhone(value as string) : value
+      [field]: field === 'phone' ? formatPhone(value as string) : value,
     }));
     if (errors[field as keyof FormErrors]) {
       setErrors(prev => ({ ...prev, [field]: undefined }));
@@ -132,43 +117,38 @@ export default function ContactForm() {
 
   if (isSuccess) {
     return (
-      <div className="bg-green-50 border border-green-200 rounded-xl p-6 text-center animate-fade-in">
+      <div className="bg-green-50 border border-green-200 rounded-xl p-6 text-center">
         <div className="text-4xl mb-3">✅</div>
         <h3 className="text-xl font-bold text-green-800 mb-2">Заявка отправлена!</h3>
-        <p className="text-green-700">
-          Менеджер свяжется с вами в течение 15 минут.
-        </p>
+        <p className="text-green-700">Менеджер свяжется с вами в течение 15 минут.</p>
       </div>
     );
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-      {/* Имя */}
       <div>
         <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-1">Ваше имя *</label>
         <input
           type="text" id="name" name="name" value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
-          className={`w-full px-4 py-3 rounded-lg border ${errors.name ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'} focus:outline-none focus:ring-2 transition`}
+          className={`w-full px-4 py-3 rounded-lg border ${errors.name ? 'border-red-500' : 'border-gray-300'} focus:outline-none focus:ring-2 focus:ring-blue-500 transition`}
           placeholder="Иван Иванов" required
         />
         {errors.name && <p className="mt-1 text-sm text-red-600">{errors.name}</p>}
       </div>
 
-      {/* Телефон */}
       <div>
         <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-1">Телефон *</label>
         <input
           type="tel" id="phone" name="phone" value={formData.phone}
           onChange={(e) => handleChange('phone', e.target.value)}
-          className={`w-full px-4 py-3 rounded-lg border ${errors.phone ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-blue-500'} focus:outline-none focus:ring-2 transition`}
+          className={`w-full px-4 py-3 rounded-lg border ${errors.phone ? 'border-red-500' : 'border-gray-300'} focus:outline-none focus:ring-2 focus:ring-blue-500 transition`}
           placeholder="+7 (___) ___-__-__" required
         />
         {errors.phone && <p className="mt-1 text-sm text-red-600">{errors.phone}</p>}
       </div>
 
-      {/* Тип техники */}
       <div>
         <label htmlFor="equipment" className="block text-sm font-medium text-gray-700 mb-1">Какая техника нужна?</label>
         <select
@@ -184,7 +164,6 @@ export default function ContactForm() {
         </select>
       </div>
 
-      {/* Сообщение */}
       <div>
         <label htmlFor="message" className="block text-sm font-medium text-gray-700 mb-1">Комментарий к заказу</label>
         <textarea
@@ -194,20 +173,14 @@ export default function ContactForm() {
           className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 transition resize-none"
           placeholder="Адрес объекта, даты, особенности работ..."
         />
-        {/* 🔹 HONEYPOT: Скрытое поле для ботов. Люди его не видят и не заполняют. */}
         <input
-          type="text"
-          name="honeypot"
-          value={formData.honeypot}
+          type="text" name="honeypot" value={formData.honeypot}
           onChange={(e) => handleChange('honeypot', e.target.value)}
-          tabIndex={-1}
-          autoComplete="off"
-          className="absolute opacity-0 pointer-events-none h-0 w-0"
-          aria-hidden="true"
+          tabIndex={-1} autoComplete="off"
+          className="absolute opacity-0 pointer-events-none h-0 w-0" aria-hidden="true"
         />
       </div>
 
-      {/* Согласие */}
       <div>
         <label className="flex items-start gap-3 cursor-pointer">
           <input
@@ -223,7 +196,6 @@ export default function ContactForm() {
         {errors.consent && <p className="mt-1 text-sm text-red-600">{errors.consent}</p>}
       </div>
 
-      {/* 🔹 Блок ошибки отправки */}
       {submitError && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-center">
           <p className="text-red-700 font-medium">{submitError}</p>
@@ -231,18 +203,13 @@ export default function ContactForm() {
             Или позвоните нам: <ContactLink type="phone" className="font-bold underline" showIcon={false} />
           </p>
         </div>
-        )}
+      )}
 
-      {/* Кнопка */}
       <button
         type="submit" disabled={isSubmitting}
         className="w-full btn btn-primary text-lg py-4 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
       >
-        {isSubmitting ? (
-          <><span className="animate-spin">⏳</span> Отправка...</>
-        ) : (
-          '📞 Заказать звонок'
-        )}
+        {isSubmitting ? (<><span className="animate-spin">⏳</span> Отправка...</>) : ('📞 Заказать звонок')}
       </button>
 
       <p className="text-xs text-gray-500 text-center space-x-2">

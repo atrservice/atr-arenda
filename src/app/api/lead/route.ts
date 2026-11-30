@@ -29,21 +29,25 @@ function rateLimited(ip: string): boolean {
 }
 
 export async function POST(req: Request) {
+  console.log('🔔 Lead API called');
+
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'unknown';
 
   if (rateLimited(ip)) {
+    console.log('⛔ Rate limited:', ip);
     return Response.json({ ok: false, error: 'too_many_requests' }, { status: 429 });
   }
 
   let body: any;
   try {
     body = await req.json();
+    console.log('📦 Request body:', body);
   } catch {
     return Response.json({ ok: false, error: 'bad_json' }, { status: 400 });
   }
 
   if (body.honeypot) {
-    console.log(`[Honeypot] Blocked IP: ${ip}`);
+    console.log('🤖 Honeypot triggered:', ip);
     return Response.json({ ok: true });
   }
 
