@@ -7,6 +7,7 @@ module.exports = {
   apps: [
     {
       name: 'atr-arenda',
+      cwd: '/var/www/atr-arenda',
       script: 'npm',
       args: 'start',
       instances: 1,
@@ -28,6 +29,8 @@ module.exports = {
       },
       env_production: {
         NODE_ENV: 'production',
+        PORT: 3000,
+        NODE_EXTRA_CA_CERTS: '/etc/ssl/max-ca.pem',
       },
     },
   ],
