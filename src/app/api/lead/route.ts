@@ -1,13 +1,15 @@
 // ========================================
 // File: src/app/api/lead/route.ts
-// Description: Приём заявок → Telegram + Email (гарантированная доставка в РФ)
+// Description: Приём заявок → Telegram + MAX + Email (гарантированная доставка в РФ)
 // ========================================
 
 import { Resend } from 'resend';
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
-const RESEND_API_KEY = process.env.RESEND_API_KEY; // Ключ от Resend (бесплатно)
+const MAX_BOT_TOKEN = process.env.MAX_BOT_TOKEN;
+const MAX_CHAT_ID = process.env.MAX_CHAT_ID;
+const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'info@avtovishki-arenda.ru';
 
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
@@ -42,7 +44,7 @@ export async function POST(req: Request) {
 
   if (body.honeypot) {
     console.log(`[Honeypot] Blocked IP: ${ip}`);
-    return Response.json({ ok: true }); // Обманываем бота
+    return Response.json({ ok: true });
   }
 
   const { name, phone, message, service, model, city } = body ?? {};
@@ -66,8 +68,10 @@ export async function POST(req: Request) {
   ].filter(Boolean).join('\n');
 
   let telegramSuccess = false;
+  let maxSuccess = false;
+  let emailSuccess = false;
 
-  // 1. Попытка отправки в Telegram
+  // 1. Telegram
   if (TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID) {
     try {
       const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
@@ -79,23 +83,47 @@ export async function POST(req: Request) {
           parse_mode: 'Markdown',
           disable_web_page_preview: true,
         }),
-        // Добавляем таймаут, чтобы не вешать сервер при блокировке РФ
-        signal: AbortSignal.timeout(5000), 
+        signal: AbortSignal.timeout(5000),
       });
       const data = await res.json();
       if (data.ok) telegramSuccess = true;
       else console.error('Telegram API error:', data);
     } catch (e) {
-      console.warn('Telegram отправка не удалась (возможна блокировка):', e);
+      console.warn('Telegram отправка не удалась:', e);
     }
   }
 
-  // 2. Гарантированная отправка на Email (если Telegram не сработал или как дублирование)
-  let emailSuccess = false;
-  if (resend && !telegramSuccess) {
+  // 2. MAX Messenger (чистый fetch, без npm-зависимости)
+  if (MAX_BOT_TOKEN && MAX_CHAT_ID) {
+    try {
+      const res = await fetch(
+        `https://platform-api2.max.ru/messages?chat_id=${MAX_CHAT_ID}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: MAX_BOT_TOKEN, // без Bearer-префикса (требование MAX)
+          },
+          body: JSON.stringify({ text: text.replace(/\*/g, '') }), // MAX не любит Markdown
+          signal: AbortSignal.timeout(5000),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success !== false) {
+        maxSuccess = true;
+      } else {
+        console.error('MAX API error:', res.status, data);
+      }
+    } catch (e) {
+      console.warn('MAX отправка не удалась:', e);
+    }
+  }
+
+  // 3. Email (Resend)
+  if (resend) {
     try {
       await resend.emails.send({
-        from: 'ATR-Arenda <onboarding@resend.dev>', // Для начала используем тестовый домен Resend
+        from: 'ATR-Arenda <onboarding@resend.dev>',
         to: [ADMIN_EMAIL],
         subject: `🔔 Новая заявка: ${name || 'Клиент'} (${phone})`,
         html: text.replace(/\n/g, '<br>').replace(/\*(.*?)\*/g, '<b>$1</b>'),
@@ -106,11 +134,17 @@ export async function POST(req: Request) {
     }
   }
 
-  // Если оба канала недоступны, возвращаем ошибку, чтобы форма показала "Позвоните нам"
-  if (!telegramSuccess && !emailSuccess) {
-    console.error('CRITICAL: Все каналы связи (TG + Email) недоступны');
+  if (!telegramSuccess && !maxSuccess && !emailSuccess) {
+    console.error('CRITICAL: Все каналы связи недоступны');
     return Response.json({ ok: false, error: 'all_channels_failed' }, { status: 502 });
   }
 
-  return Response.json({ ok: true, fallback: !telegramSuccess });
+  return Response.json({ 
+    ok: true, 
+    channels: { 
+      telegram: telegramSuccess, 
+      max: maxSuccess, 
+      email: emailSuccess 
+    } 
+  });
 }

@@ -47,12 +47,12 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: ${{ secrets.SERVER_PORT }}
-          source: ".next,public,package.json,package-lock.json,next.config.mjs"
+          source: ".next,public,package.json,package-lock.json,next.config.mjs,ecosystem.config.js"
           target: "/var/www/atr-arenda"
           strip_components: 0
           overwrite: true
       
-      # 🔹 6. Устанавливаем production-зависимости и перезапускаем PM2
+      # 🔹 6. Устанавливаем production-зависимости, записываем секреты и перезапускаем PM2
       - name: Install production deps and restart PM2
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -62,27 +62,27 @@ jobs:
           port: ${{ secrets.SERVER_PORT }}
           script: |
             cd /var/www/atr-arenda
-
-            # 🔹 ЗАПИСЬ СЕКРЕТОВ В .env ФАЙЛ НА СЕРВЕРЕ (чтобы PM2 и Next.js их видели)
+            
+            # 🔹 ЗАПИСЬ СЕКРЕТОВ В .env ФАЙЛ НА СЕРВЕРЕ
             echo "TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}" >> .env
             echo "TELEGRAM_CHAT_ID=${{ secrets.TELEGRAM_CHAT_ID }}" >> .env
+            echo "MAX_BOT_TOKEN=${{ secrets.MAX_BOT_TOKEN }}" >> .env
+            echo "MAX_CHAT_ID=${{ secrets.MAX_CHAT_ID }}" >> .env
             echo "RESEND_API_KEY=${{ secrets.RESEND_API_KEY }}" >> .env
             echo "ADMIN_EMAIL=${{ secrets.ADMIN_EMAIL }}" >> .env
+            echo "NODE_EXTRA_CA_CERTS=/etc/ssl/max-ca.pem" >> .env
             
-            # Устанавливаем только production-зависимости
+            # Устанавливаем production-зависимости
             npm install --production
+            npm install --os=linux --cpu=x64 sharp
             
-            # Перезапускаем PM2 с обновлением переменных окружения
-            pm2 reload atr-arenda --update-env
-            
-            # Сохраняем состояние PM2
+            # 🔹 Перезапуск через ecosystem.config.js (подхватывает NODE_EXTRA_CA_CERTS)
+            pm2 delete atr-arenda || true
+            pm2 start ecosystem.config.js --env production
             pm2 save
-            
-            # Показываем статус
             pm2 status
             
             echo "✅ Деплой завершён успешно!"
-            npm install --os=linux --cpu=x64 sharp
       
       # 🔹 7. Проверяем, что сайт работает (health check)
       - name: Health check
